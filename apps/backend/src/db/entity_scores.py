@@ -7,6 +7,9 @@ a fixed table name, and only values are passed as query parameters.
 A row is deleted softly: `deleted_at` is set and the row stays, with its name taken
 (`name` is `UNIQUE`), until it is restored. Every write sets `updated_at`.
 
+A row created here has `origin = 'app'`, so the Excel sync never deletes it. No other write
+changes `origin`.
+
 The old `CatalogRepository.list_administrators` / `list_managers` (id, name, score) keep
 serving the old catalog modal; this module is the one with slugs and deleted rows.
 """
@@ -186,8 +189,8 @@ class EntityScoreRepository:
             slugs = normalize_slugs(data.name, data.slugs)
             try:
                 row = await conn.fetchrow(
-                    f"INSERT INTO {table} (name, score, slugs, updated_at) "
-                    f"VALUES ($1, $2, $3::jsonb, now()) RETURNING {_COLUMNS}",
+                    f"INSERT INTO {table} (name, score, slugs, updated_at, origin) "
+                    f"VALUES ($1, $2, $3::jsonb, now(), 'app') RETURNING {_COLUMNS}",
                     data.name,
                     data.score,
                     json.dumps(slugs),

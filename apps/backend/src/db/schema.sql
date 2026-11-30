@@ -247,7 +247,9 @@ WHERE slugs = '{}';
 -- Mirrors migrations/versions/d4e5f6a1b2c3_add_administrator_manager_entities.py and
 -- e3a7c5b9d102_update_administrator_manager_tables.py (no score_is_fixed; slugs and
 -- updated_at added) and b7d3f1a9c245_add_deleted_at_to_administrator_manager.py
--- (deleted_at, the soft delete marker: null means active).
+-- (deleted_at, the soft delete marker: null means active) and
+-- e5b8d2c7a930_add_entity_score_sync.py (origin: who created the row; the Excel sync only
+-- deletes 'excel' rows, and the default is the protected 'initial').
 CREATE TABLE IF NOT EXISTS administrator (
     id SERIAL PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
@@ -255,7 +257,9 @@ CREATE TABLE IF NOT EXISTS administrator (
     slugs JSONB NOT NULL DEFAULT '[]'::jsonb,
     created_at TIMESTAMPTZ DEFAULT now(),
     updated_at TIMESTAMPTZ DEFAULT now(),
-    deleted_at TIMESTAMPTZ
+    deleted_at TIMESTAMPTZ,
+    origin TEXT NOT NULL DEFAULT 'initial' CONSTRAINT administrator_origin_check
+        CHECK (origin IN ('initial', 'app', 'excel'))
 );
 
 CREATE TABLE IF NOT EXISTS manager (
@@ -265,7 +269,9 @@ CREATE TABLE IF NOT EXISTS manager (
     slugs JSONB NOT NULL DEFAULT '[]'::jsonb,
     created_at TIMESTAMPTZ DEFAULT now(),
     updated_at TIMESTAMPTZ DEFAULT now(),
-    deleted_at TIMESTAMPTZ
+    deleted_at TIMESTAMPTZ,
+    origin TEXT NOT NULL DEFAULT 'initial' CONSTRAINT manager_origin_check
+        CHECK (origin IN ('initial', 'app', 'excel'))
 );
 
 -- A database created with the old shape is brought to the new one in place. The seed
@@ -281,6 +287,30 @@ UPDATE manager SET updated_at = COALESCE(created_at, now()) WHERE updated_at IS 
 ALTER TABLE manager ALTER COLUMN updated_at SET DEFAULT now();
 ALTER TABLE administrator ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 ALTER TABLE manager ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+ALTER TABLE administrator ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'initial'
+    CONSTRAINT administrator_origin_check CHECK (origin IN ('initial', 'app', 'excel'));
+ALTER TABLE manager ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'initial'
+    CONSTRAINT manager_origin_check CHECK (origin IN ('initial', 'app', 'excel'));
+
+-- State and open problems of the administrator and manager Excel sync. Mirrors
+-- migrations/versions/e5b8d2c7a930_add_entity_score_sync.py. One state row; the issues are
+-- those of the last run only.
+CREATE TABLE IF NOT EXISTS entity_score_sync_state (
+    id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    last_processed_hash TEXT,
+    last_run_at TIMESTAMPTZ,
+    error_code TEXT,
+    error_detail TEXT,
+    summary JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE TABLE IF NOT EXISTS entity_score_sync_issue (
+    id SERIAL PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('administrators', 'managers')),
+    row_number INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    value TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL
+);
 
 -- Markowitz correlation matrix of asset classes. Mirrors
 -- migrations/versions/c9a4e6d2f815_add_markowitz_matrix.py. One row per asset and one row per
