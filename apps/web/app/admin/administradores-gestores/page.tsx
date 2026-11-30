@@ -7,6 +7,7 @@ import { useToast } from "@/components/ui/Toast";
 import { EntityScoreDeleteModal } from "@/components/admin/entity-scores/EntityScoreDeleteModal";
 import { EntityScoreFormModal } from "@/components/admin/entity-scores/EntityScoreFormModal";
 import { EntityScoreSearch } from "@/components/admin/entity-scores/EntityScoreSearch";
+import { EntityScoreSyncNotice } from "@/components/admin/entity-scores/EntityScoreSyncNotice";
 import { EntityScoreTable } from "@/components/admin/entity-scores/EntityScoreTable";
 import {
   ENTITY_KINDS,
@@ -230,6 +231,8 @@ function EntityScoresContent() {
         aria-labelledby={`entity-tab-${kind}`}
         className="flex min-w-0 flex-col gap-3"
       >
+        <EntityScoreSyncNotice key={kind} kind={kind} />
+
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <EntityScoreSearch
             value={searchInput}

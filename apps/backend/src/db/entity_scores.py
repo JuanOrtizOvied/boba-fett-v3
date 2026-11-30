@@ -123,6 +123,32 @@ class EntityScoreUpdate(BaseModel):
         return self
 
 
+class SyncIssue(BaseModel):
+    """A sheet row the last Excel sync reported. `value` is the score cell as text."""
+
+    row_number: int
+    name: str
+    value: str
+    reason: str
+
+
+class SyncError(BaseModel):
+    """Why the last file was not applied at all: a missing sheet or header."""
+
+    code: str
+    detail: str | None = None
+
+
+class SyncStatus(BaseModel):
+    """The last Excel sync as one table's tab shows it. `last_run_at` is null when it never
+    ran; `summary` holds the counts of that run for this table."""
+
+    last_run_at: datetime | None = None
+    error: SyncError | None = None
+    summary: dict[str, int] | None = None
+    issues: list[SyncIssue] = Field(default_factory=list)
+
+
 class DuplicateNameError(Exception):
     """The name is taken by another row. `deleted` says whether every such row is deleted,
     so the screen can offer to restore it instead."""
@@ -169,6 +195,31 @@ class EntityScoreRepository:
         if not needle:
             return entities
         return [e for e in entities if needle in fold(e.name) or any(needle in s for s in e.slugs)]
+
+    async def sync_status(self, kind: str) -> SyncStatus:
+        """What the last Excel sync did for one table, and the rows it reported."""
+        self._table(kind)
+        state = await self._pool.fetchrow(
+            "SELECT last_run_at, error_code, error_detail, summary "
+            "FROM entity_score_sync_state WHERE id = 1"
+        )
+        if state is None:
+            return SyncStatus()
+        rows = await self._pool.fetch(
+            "SELECT row_number, name, value, reason FROM entity_score_sync_issue "
+            "WHERE kind = $1 ORDER BY row_number, id",
+            kind,
+        )
+        summary = state["summary"]
+        if isinstance(summary, str):
+            summary = json.loads(summary)
+        code = state["error_code"]
+        return SyncStatus(
+            last_run_at=state["last_run_at"],
+            error=None if code is None else SyncError(code=code, detail=state["error_detail"]),
+            summary=summary.get(kind),
+            issues=[SyncIssue(**dict(row)) for row in rows],
+        )
 
     async def _check_name(
         self, conn: asyncpg.Connection, table: str, name: str, exclude_id: int | None
