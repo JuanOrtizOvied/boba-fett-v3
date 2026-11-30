@@ -28,10 +28,10 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator, model
 from db.catalog_normalized import slugify_name
 
 KINDS = ("administrators", "managers")
-_TABLES = {"administrators": "administrator", "managers": "manager"}
+TABLES = {"administrators": "administrator", "managers": "manager"}
 # Advisory locks (one per table) that serialize the writes that check the name, so two
 # admins saving the same name, in any case or accent, cannot both pass the check.
-_LOCK_KEYS = {"administrator": 8_401_002_010, "manager": 8_401_002_011}
+LOCK_KEYS = {"administrator": 8_401_002_010, "manager": 8_401_002_011}
 
 MAX_NAME = 200
 MAX_SLUGS = 30
@@ -149,7 +149,7 @@ class EntityScoreRepository:
     @staticmethod
     def _table(kind: str) -> str:
         try:
-            return _TABLES[kind]
+            return TABLES[kind]
         except KeyError:
             raise ValueError(f"unknown kind: {kind}") from None
 
@@ -184,7 +184,7 @@ class EntityScoreRepository:
     async def create(self, kind: str, data: EntityScoreCreate) -> EntityScore:
         table = self._table(kind)
         async with self._pool.acquire() as conn, conn.transaction():
-            await conn.execute("SELECT pg_advisory_xact_lock($1)", _LOCK_KEYS[table])
+            await conn.execute("SELECT pg_advisory_xact_lock($1)", LOCK_KEYS[table])
             await self._check_name(conn, table, data.name, None)
             slugs = normalize_slugs(data.name, data.slugs)
             try:
@@ -206,7 +206,7 @@ class EntityScoreRepository:
         table = self._table(kind)
         sent = data.model_fields_set
         async with self._pool.acquire() as conn, conn.transaction():
-            await conn.execute("SELECT pg_advisory_xact_lock($1)", _LOCK_KEYS[table])
+            await conn.execute("SELECT pg_advisory_xact_lock($1)", LOCK_KEYS[table])
             current = await conn.fetchrow(
                 f"SELECT {_COLUMNS} FROM {table} WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
                 entity_id,
