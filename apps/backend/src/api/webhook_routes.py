@@ -29,6 +29,9 @@ from catalog_sync.subscriptions import (
     renew_subscription,
 )
 from db.catalog_repository import CatalogRepository
+from entity_scores_sync.service import SyncDisabledError as EntityScoresSyncDisabledError
+from entity_scores_sync.service import describe_error as describe_entity_scores_error
+from entity_scores_sync.service import run_sync_from_sharepoint as run_entity_scores_sync
 from properties_sync.service import SyncDisabledError as PropertiesSyncDisabledError
 from properties_sync.service import describe_error as describe_properties_error
 from properties_sync.service import run_sync_from_sharepoint as run_properties_sync
@@ -149,6 +152,31 @@ async def _properties_sync_in_background(repo: CatalogRepository, trigger: str =
             )
 
 
+async def _entity_scores_sync_in_background(repo: CatalogRepository) -> None:
+    """Same as `_normalized_sync_in_background`, for the administrator and manager sheets.
+    It runs when the normalized sync is enabled and decides by its own hash whether there is
+    work. It never raises, and it logs counts and the type of an error, never a name or a
+    value."""
+    try:
+        report = await run_entity_scores_sync(repo.pool)
+    except EntityScoresSyncDisabledError:
+        logger.info("Entity scores sync notification ignored: sync is disabled")
+    except Exception as exc:  # a background task must never raise
+        logger.error("Entity scores sync failed: %s", describe_entity_scores_error(exc))
+    else:
+        if report.skipped:
+            logger.info("Entity scores sync skipped: content unchanged")
+        else:
+            changes = report.changes.values()
+            logger.info(
+                "Entity scores sync applied: inserts=%d updates=%d deletes=%d restores=%d",
+                sum(len(c.inserts) for c in changes),
+                sum(len(c.updates) for c in changes),
+                sum(len(c.soft_deletes) for c in changes),
+                sum(len(c.restores) for c in changes),
+            )
+
+
 @router.post("/notifications")
 async def graph_notifications(
     request: Request, background_tasks: BackgroundTasks, validationToken: str | None = None
@@ -170,6 +198,7 @@ async def graph_notifications(
     background_tasks.add_task(_sync_in_background, repo)
     background_tasks.add_task(_normalized_sync_in_background, repo)
     background_tasks.add_task(_properties_sync_in_background, repo)
+    background_tasks.add_task(_entity_scores_sync_in_background, repo)
     return Response(status_code=202)
 
 
@@ -196,6 +225,7 @@ async def _handle_lifecycle_event(repo: CatalogRepository, item: dict[str, Any])
             await _sync_in_background(repo)
             await _normalized_sync_in_background(repo, trigger="lifecycle")
             await _properties_sync_in_background(repo, trigger="lifecycle")
+            await _entity_scores_sync_in_background(repo)
         else:
             logger.info("Lifecycle event ignored: %s", event)
     except Exception as exc:  # a background task must never raise
