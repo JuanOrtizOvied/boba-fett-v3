@@ -7,6 +7,9 @@ a fixed table name, and only values are passed as query parameters.
 A row is deleted softly: `deleted_at` is set and the row stays, with its name taken
 (`name` is `UNIQUE`), until it is restored. Every write sets `updated_at`.
 
+A row created here has `origin = 'app'`, so the Excel sync never deletes it. No other write
+changes `origin`.
+
 The old `CatalogRepository.list_administrators` / `list_managers` (id, name, score) keep
 serving the old catalog modal; this module is the one with slugs and deleted rows.
 """
@@ -25,10 +28,10 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator, model
 from db.catalog_normalized import slugify_name
 
 KINDS = ("administrators", "managers")
-_TABLES = {"administrators": "administrator", "managers": "manager"}
+TABLES = {"administrators": "administrator", "managers": "manager"}
 # Advisory locks (one per table) that serialize the writes that check the name, so two
 # admins saving the same name, in any case or accent, cannot both pass the check.
-_LOCK_KEYS = {"administrator": 8_401_002_010, "manager": 8_401_002_011}
+LOCK_KEYS = {"administrator": 8_401_002_010, "manager": 8_401_002_011}
 
 MAX_NAME = 200
 MAX_SLUGS = 30
@@ -120,6 +123,32 @@ class EntityScoreUpdate(BaseModel):
         return self
 
 
+class SyncIssue(BaseModel):
+    """A sheet row the last Excel sync reported. `value` is the score cell as text."""
+
+    row_number: int
+    name: str
+    value: str
+    reason: str
+
+
+class SyncError(BaseModel):
+    """Why the last file was not applied at all: a missing sheet or header."""
+
+    code: str
+    detail: str | None = None
+
+
+class SyncStatus(BaseModel):
+    """The last Excel sync as one table's tab shows it. `last_run_at` is null when it never
+    ran; `summary` holds the counts of that run for this table."""
+
+    last_run_at: datetime | None = None
+    error: SyncError | None = None
+    summary: dict[str, int] | None = None
+    issues: list[SyncIssue] = Field(default_factory=list)
+
+
 class DuplicateNameError(Exception):
     """The name is taken by another row. `deleted` says whether every such row is deleted,
     so the screen can offer to restore it instead."""
@@ -146,7 +175,7 @@ class EntityScoreRepository:
     @staticmethod
     def _table(kind: str) -> str:
         try:
-            return _TABLES[kind]
+            return TABLES[kind]
         except KeyError:
             raise ValueError(f"unknown kind: {kind}") from None
 
@@ -167,6 +196,31 @@ class EntityScoreRepository:
             return entities
         return [e for e in entities if needle in fold(e.name) or any(needle in s for s in e.slugs)]
 
+    async def sync_status(self, kind: str) -> SyncStatus:
+        """What the last Excel sync did for one table, and the rows it reported."""
+        self._table(kind)
+        state = await self._pool.fetchrow(
+            "SELECT last_run_at, error_code, error_detail, summary "
+            "FROM entity_score_sync_state WHERE id = 1"
+        )
+        if state is None:
+            return SyncStatus()
+        rows = await self._pool.fetch(
+            "SELECT row_number, name, value, reason FROM entity_score_sync_issue "
+            "WHERE kind = $1 ORDER BY row_number, id",
+            kind,
+        )
+        summary = state["summary"]
+        if isinstance(summary, str):
+            summary = json.loads(summary)
+        code = state["error_code"]
+        return SyncStatus(
+            last_run_at=state["last_run_at"],
+            error=None if code is None else SyncError(code=code, detail=state["error_detail"]),
+            summary=summary.get(kind),
+            issues=[SyncIssue(**dict(row)) for row in rows],
+        )
+
     async def _check_name(
         self, conn: asyncpg.Connection, table: str, name: str, exclude_id: int | None
     ) -> None:
@@ -181,13 +235,13 @@ class EntityScoreRepository:
     async def create(self, kind: str, data: EntityScoreCreate) -> EntityScore:
         table = self._table(kind)
         async with self._pool.acquire() as conn, conn.transaction():
-            await conn.execute("SELECT pg_advisory_xact_lock($1)", _LOCK_KEYS[table])
+            await conn.execute("SELECT pg_advisory_xact_lock($1)", LOCK_KEYS[table])
             await self._check_name(conn, table, data.name, None)
             slugs = normalize_slugs(data.name, data.slugs)
             try:
                 row = await conn.fetchrow(
-                    f"INSERT INTO {table} (name, score, slugs, updated_at) "
-                    f"VALUES ($1, $2, $3::jsonb, now()) RETURNING {_COLUMNS}",
+                    f"INSERT INTO {table} (name, score, slugs, updated_at, origin) "
+                    f"VALUES ($1, $2, $3::jsonb, now(), 'app') RETURNING {_COLUMNS}",
                     data.name,
                     data.score,
                     json.dumps(slugs),
@@ -203,7 +257,7 @@ class EntityScoreRepository:
         table = self._table(kind)
         sent = data.model_fields_set
         async with self._pool.acquire() as conn, conn.transaction():
-            await conn.execute("SELECT pg_advisory_xact_lock($1)", _LOCK_KEYS[table])
+            await conn.execute("SELECT pg_advisory_xact_lock($1)", LOCK_KEYS[table])
             current = await conn.fetchrow(
                 f"SELECT {_COLUMNS} FROM {table} WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
                 entity_id,
