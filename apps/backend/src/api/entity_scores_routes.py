@@ -18,6 +18,7 @@ from db.entity_scores import (
     EntityScoreCreate,
     EntityScoreRepository,
     EntityScoreUpdate,
+    SyncStatus,
 )
 
 router = APIRouter(
@@ -49,6 +50,12 @@ async def list_entity_scores(
     return await _entity_score_repo(request).list_entities(
         kind, search, include_deleted=include_deleted
     )
+
+
+@router.get("/{kind}/sync-status", response_model=SyncStatus)
+async def entity_scores_sync_status(request: Request, kind: str = Depends(_kind)) -> SyncStatus:
+    """The last Excel sync as this table's tab shows it."""
+    return await _entity_score_repo(request).sync_status(kind)
 
 
 @router.post("/{kind}", response_model=EntityScore, status_code=201)

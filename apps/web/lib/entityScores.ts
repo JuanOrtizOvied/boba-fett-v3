@@ -117,6 +117,92 @@ export async function listEntityScores(
   return parsed;
 }
 
+// -- Excel sync status --------------------------------------------------------
+
+/** The sheet of the workbook that feeds each table. */
+export const SHEET_NAME: Record<EntityKind, string> = {
+  administrators: "Administrador",
+  managers: "Gestor",
+};
+
+export interface SyncIssue {
+  /** Row of the sheet, as Excel numbers it. */
+  row_number: number;
+  name: string;
+  /** The score cell as text, empty when the cell is empty. */
+  value: string;
+  reason: string;
+}
+
+export interface SyncStatus {
+  /** `null` while the sync has never run. */
+  last_run_at: string | null;
+  /** Set when the last file was not applied at all. */
+  error: { code: string; detail: string | null } | null;
+  summary: Record<string, number> | null;
+  issues: SyncIssue[];
+}
+
+function isSyncIssue(value: unknown): value is SyncIssue {
+  return (
+    isRec(value) &&
+    typeof value.row_number === "number" &&
+    isText(value.name) &&
+    isText(value.value) &&
+    isText(value.reason)
+  );
+}
+
+/** The status answer, or null when it is not the shape the page expects. */
+export function parseSyncStatus(raw: unknown): SyncStatus | null {
+  if (!isRec(raw)) return null;
+  const { last_run_at, error, summary, issues } = raw;
+  if (last_run_at !== null && !isText(last_run_at)) return null;
+  if (
+    error !== null &&
+    !(isRec(error) && isText(error.code) && (error.detail === null || isText(error.detail)))
+  ) {
+    return null;
+  }
+  if (summary !== null && !isRec(summary)) return null;
+  if (!Array.isArray(issues) || !issues.every(isSyncIssue)) return null;
+  return raw as unknown as SyncStatus;
+}
+
+export async function getSyncStatus(kind: EntityKind, signal?: AbortSignal): Promise<SyncStatus> {
+  const fallback = "No se pudo leer el estado de la sincronización con el Excel.";
+  const res = await fetchWithAuth(`${BASE}/${kind}/sync-status`, { signal });
+  if (!res.ok) throw new Error(fallback);
+  const parsed = parseSyncStatus(await res.json());
+  if (!parsed) throw new Error(fallback);
+  return parsed;
+}
+
+const ISSUE_REASONS: Record<string, string> = {
+  invalid_score: "El score no es un número entero del 1 al 10. No se aplicó.",
+  missing_score: "Es un nombre nuevo sin score. No se agregó.",
+  duplicate_conflict: "El nombre está repetido con scores distintos. No se aplicó.",
+  duplicate_same: "El nombre está repetido con el mismo score. Se aplicó una sola vez.",
+  ambiguous_name: "Hay varios registros con un nombre equivalente. No se aplicó.",
+  name_too_long: "El nombre es demasiado largo. No se aplicó.",
+};
+
+export function issueReasonText(reason: string): string {
+  return ISSUE_REASONS[reason] ?? "No se aplicó.";
+}
+
+/** Why nothing of the last file was applied. */
+export function syncErrorText(error: { code: string; detail: string | null }): string {
+  const what =
+    error.code === "missing_sheet"
+      ? "falta una hoja"
+      : error.code === "missing_header"
+        ? "falta un encabezado"
+        : "el archivo no tiene el formato esperado";
+  const detail = error.detail ? ` (${error.detail})` : "";
+  return `No se aplicó el último Excel: ${what}${detail}. Los datos siguen como estaban.`;
+}
+
 // -- Display ------------------------------------------------------------------
 
 export const isDeleted = (row: EntityScore): boolean => row.deleted_at !== null;

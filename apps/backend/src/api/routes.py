@@ -69,6 +69,9 @@ from db.versioning import (
     SnapshotUnchangedError,
     VersioningRepository,
 )
+from entity_scores_sync.scheduler import (
+    start_maintenance_task as start_entity_scores_maintenance_task,
+)
 from properties_sync.scheduler import start_maintenance_task as start_properties_maintenance_task
 
 
@@ -127,6 +130,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     normalized_maintenance_task = start_normalized_maintenance_task(pool)
     # And the properties sheet, which rides on the normalized sync's flag.
     properties_maintenance_task = start_properties_maintenance_task(pool)
+    # And the administrator and manager sheets, on the same flag too.
+    entity_scores_maintenance_task = start_entity_scores_maintenance_task(pool)
     try:
         async with AsyncExitStack() as stack:
             await _init_chat_graph(app, stack)
@@ -135,6 +140,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await stop_maintenance_task(maintenance_task)
         await stop_maintenance_task(normalized_maintenance_task)
         await stop_maintenance_task(properties_maintenance_task)
+        await stop_maintenance_task(entity_scores_maintenance_task)
 
     await close_pool()
 
