@@ -1,7 +1,7 @@
 """add_card_section_fields_to_catalog
 
 Revision ID: 4ee7302ac66b
-Revises: c9a4e6d2f815
+Revises: e5b8d2c7a930
 Create Date: 2026-12-07 00:00:00.000000
 
 Adds the serie/administrator fields consumed by the boba-fett-mcp 3-section cards:
@@ -17,7 +17,7 @@ environments where the columns were already applied out of band (local dev).
 from alembic import op
 
 revision = "4ee7302ac66b"
-down_revision = "c9a4e6d2f815"
+down_revision = "e5b8d2c7a930"
 branch_labels = None
 depends_on = None
 
