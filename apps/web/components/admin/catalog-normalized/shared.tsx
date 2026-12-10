@@ -20,6 +20,24 @@ export function formatUsd(value: number | null | undefined): string {
   return `USD ${value.toLocaleString("en-US")}`;
 }
 
+/** true -> "Sí", false -> "No", null -> "—". */
+export function formatYesNo(value: boolean | null | undefined): string {
+  if (value === null || value === undefined) return "—";
+  return value ? "Sí" : "No";
+}
+
+/** ISO day `2031-07-11` -> `11-07-2031`; null -> "—". */
+export function formatIsoDate(value: string | null | undefined): string {
+  if (!value) return "—";
+  const [year, month, day] = value.slice(0, 10).split("-");
+  return year && month && day ? `${day}-${month}-${year}` : value;
+}
+
+export function formatMonths(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "—";
+  return `${value} ${value === 1 ? "mes" : "meses"}`;
+}
+
 /** Form string -> number | null ("" or unparsable -> null). */
 export function parseOptionalNumber(raw: string): number | null {
   if (raw.trim() === "") return null;
@@ -226,6 +244,97 @@ export function SelectField({
       )}
     </Field>
   );
+}
+
+/** Whole-number input (months). */
+export function IntegerField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  return (
+    <Field label={label}>
+      {(id) => (
+        <input
+          id={id}
+          type="number"
+          step={1}
+          min={1}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className={modalInputClass}
+        />
+      )}
+    </Field>
+  );
+}
+
+/** Date input; the value is an ISO day (`2031-07-11`) or "". */
+export function DateField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  return (
+    <Field label={label}>
+      {(id) => (
+        <input
+          id={id}
+          type="date"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className={modalInputClass}
+        />
+      )}
+    </Field>
+  );
+}
+
+/** Sí / No / empty, as a select. The value is "", "true" or "false". */
+export function YesNoField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  return (
+    <Field label={label}>
+      {(id) => (
+        <select
+          id={id}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className={modalInputClass}
+        >
+          <option value="">—</option>
+          <option value="true">Sí</option>
+          <option value="false">No</option>
+        </select>
+      )}
+    </Field>
+  );
+}
+
+export function boolToField(value: boolean | null | undefined): string {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+/** "" -> null, "true" -> true, "false" -> false. */
+export function parseOptionalBool(raw: string): boolean | null {
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  return null;
 }
 
 // -- Dialog shells ------------------------------------------------------------
