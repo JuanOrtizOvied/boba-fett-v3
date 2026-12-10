@@ -830,6 +830,12 @@ CREATE TABLE IF NOT EXISTS catalog_product_series (
     flows_max NUMERIC,
     return_min NUMERIC,
     return_max NUMERIC,
+    entry_minimum_usd NUMERIC,
+    min_permanence_months NUMERIC,
+    early_exit TEXT,
+    penalty_pct NUMERIC,
+    has_insurance BOOLEAN,
+    maturity_date DATE,
     created_at TIMESTAMPTZ DEFAULT now(),
     is_deleted BOOLEAN NOT NULL DEFAULT false,
     deleted_at TIMESTAMPTZ,
@@ -847,6 +853,7 @@ CREATE TABLE IF NOT EXISTS catalog_product_series_admin (
     billing_currency TEXT DEFAULT '',
     minimum_usd NUMERIC,
     min_commission_usd NUMERIC,
+    fixed_sale_cost_usd NUMERIC,
     created_at TIMESTAMPTZ DEFAULT now(),
     is_deleted BOOLEAN NOT NULL DEFAULT false,
     deleted_at TIMESTAMPTZ,
@@ -913,6 +920,18 @@ ALTER TABLE catalog_product_series ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN N
 ALTER TABLE catalog_product_series ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 ALTER TABLE catalog_product_series_admin ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE catalog_product_series_admin ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+
+-- Series / administrator fields of sheets 2 and 3 of the workbook, added by
+-- migrations/versions/4ee7302ac66b_add_card_section_fields_to_catalog.py (the
+-- boba-fett-mcp 3-section cards read them). Mirrored here with the same names and types.
+-- Nullable, no default: NULL is "not informed". `penalty_pct` is a fraction (0.236 = 23.6 %).
+ALTER TABLE catalog_product_series ADD COLUMN IF NOT EXISTS entry_minimum_usd NUMERIC;
+ALTER TABLE catalog_product_series ADD COLUMN IF NOT EXISTS min_permanence_months NUMERIC;
+ALTER TABLE catalog_product_series ADD COLUMN IF NOT EXISTS early_exit TEXT;
+ALTER TABLE catalog_product_series ADD COLUMN IF NOT EXISTS penalty_pct NUMERIC;
+ALTER TABLE catalog_product_series ADD COLUMN IF NOT EXISTS has_insurance BOOLEAN;
+ALTER TABLE catalog_product_series ADD COLUMN IF NOT EXISTS maturity_date DATE;
+ALTER TABLE catalog_product_series_admin ADD COLUMN IF NOT EXISTS fixed_sale_cost_usd NUMERIC;
 
 -- ---------------------------------------------------------------------------
 -- Normalized catalog SharePoint sync: hash of the last workbook applied, so an

@@ -13,6 +13,7 @@ from __future__ import annotations
 import io
 import json
 from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Any
 
 from openpyxl import load_workbook
@@ -33,6 +34,10 @@ class MissingColumnError(ValueError):
 KIND_NON_NUMERIC = "non_numeric"
 KIND_BLANK_REQUIRED = "blank_required"
 KIND_DUPLICATE_KEY = "duplicate_key"
+KIND_NON_INTEGER = "non_integer"
+KIND_INVALID_VALUE = "invalid_value"
+KIND_INVALID_DATE = "invalid_date"
+KIND_OUT_OF_RANGE = "out_of_range"
 
 # How much of the offending cell is kept in a report.
 _SHOWN_VALUE_LIMIT = 80
@@ -56,6 +61,14 @@ class CellProblem:
             return f"non-numeric value in {self.column!r}"
         if self.kind == KIND_BLANK_REQUIRED:
             return f"blank {self.column!r}"
+        if self.kind == KIND_NON_INTEGER:
+            return f"not a whole number in {self.column!r}"
+        if self.kind == KIND_INVALID_VALUE:
+            return f"unexpected value in {self.column!r}"
+        if self.kind == KIND_INVALID_DATE:
+            return f"not a date in {self.column!r}"
+        if self.kind == KIND_OUT_OF_RANGE:
+            return f"value out of range in {self.column!r}"
         return "duplicate key"
 
 
@@ -73,16 +86,49 @@ class _InvalidRowError(ValueError):
         super().__init__(problems[0].message)
 
 
-class _NonNumericError(ValueError):
+class _BadCellError(ValueError):
+    """A cell the column cannot hold. `kind` is the `CellProblem` kind it becomes."""
+
+    kind = ""
+
+
+class _NonNumericError(_BadCellError):
     """A number column holds text that is not a number."""
+
+    kind = KIND_NON_NUMERIC
+
+
+class _NonIntegerError(_BadCellError):
+    """A whole-number column holds a number with decimals."""
+
+    kind = KIND_NON_INTEGER
+
+
+class _InvalidValueError(_BadCellError):
+    """A yes/no column holds a text that means neither."""
+
+    kind = KIND_INVALID_VALUE
+
+
+class _InvalidDateError(_BadCellError):
+    """A date column holds something that is not a date cell."""
+
+    kind = KIND_INVALID_DATE
+
+
+class _OutOfRangeError(_BadCellError):
+    """A number is outside the bounds of its column."""
+
+    kind = KIND_OUT_OF_RANGE
 
 
 @dataclass(frozen=True)
 class ParsedRow:
     """One data row. `key` is the tuple of the sheet's key fields and
     `values` holds every synced column present in the sheet (keys included):
-    text as `str`, numbers as `float | None`, percentage lists as a tuple of
-    `(name, percentage)`."""
+    text as `str` (`str | None` for `optional_text`), numbers as `float | None`, whole
+    numbers as `int | None`, yes/no values as `bool | None`, dates as `date | None`,
+    percentage lists as a tuple of `(name, percentage)`."""
 
     row_number: int
     key: tuple[str, ...]
@@ -139,12 +185,80 @@ def _allocations(value: object, *, fallback_100: bool) -> tuple[tuple[str, float
     return tuple((item["name"], float(item["percentage"])) for item in items)
 
 
+def _check_range(column: Column, number: float) -> None:
+    """Raise when `number` is outside the bounds of `column`. Written as a negated
+    comparison so that NaN, which compares false with everything, is rejected too."""
+    if column.min_value is not None and not number >= column.min_value:
+        raise _OutOfRangeError
+    if column.max_value is not None and not number <= column.max_value:
+        raise _OutOfRangeError
+
+
+def _is_blank_text(column: Column, raw: object) -> bool:
+    """True for a text the workbook allows in this column as "no value"."""
+    return (
+        isinstance(raw, str)
+        and bool(column.blank_texts)
+        and normalize_key(raw) in {normalize_key(text) for text in column.blank_texts}
+    )
+
+
+def _bounded_number(column: Column, raw: object) -> float | None:
+    if _is_blank_text(column, raw):
+        return None
+    try:
+        number = _number(raw)
+    except ValueError:
+        raise _NonNumericError from None
+    if number is not None:
+        _check_range(column, number)
+    return number
+
+
+def _whole_number(column: Column, raw: object) -> int | None:
+    number = _bounded_number(column, raw)
+    if number is None:
+        return None
+    if not number.is_integer():
+        raise _NonIntegerError
+    return int(number)
+
+
+def _yes_no(column: Column, raw: object) -> bool | None:
+    text = _text(raw)
+    if not text:
+        return None
+    key = normalize_key(text)
+    if key in {normalize_key(value) for value in column.true_values}:
+        return True
+    if key in {normalize_key(value) for value in column.false_values}:
+        return False
+    raise _InvalidValueError
+
+
+def _date(raw: object) -> date | None:
+    """Only a real date cell counts. Text that looks like a date is not guessed: the
+    workbook shows dates as `dd-mm-yyyy` and as `mm-dd-yy`, so a text is ambiguous."""
+    if isinstance(raw, datetime):
+        return raw.date()
+    if isinstance(raw, date):
+        return raw
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None
+    raise _InvalidDateError
+
+
 def _convert(column: Column, raw: object) -> Any:
     if column.type == "number":
-        try:
-            return _number(raw)
-        except ValueError:
-            raise _NonNumericError from None
+        return _bounded_number(column, raw)
+    if column.type == "integer":
+        return _whole_number(column, raw)
+    if column.type == "boolean":
+        return _yes_no(column, raw)
+    if column.type == "date":
+        return _date(raw)
+    if column.type == "optional_text":
+        return _text(raw) or None
     if column.type == "allocations":
         return _allocations(raw, fallback_100=column.fallback_100)
     return _text(raw)
@@ -190,8 +304,8 @@ def _row_values(row: tuple, spec: SheetSpec, index: dict[str, int]) -> dict[str,
         header = column.headers[0]
         try:
             value = _convert(column, raw)
-        except _NonNumericError:
-            problems.append(CellProblem(KIND_NON_NUMERIC, header, column.field, _shown(raw)))
+        except _BadCellError as exc:
+            problems.append(CellProblem(exc.kind, header, column.field, _shown(raw)))
             continue
         if column.required and not column.allow_blank and not value:
             problems.append(CellProblem(KIND_BLANK_REQUIRED, header, column.field))

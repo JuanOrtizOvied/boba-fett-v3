@@ -22,7 +22,7 @@ LEVEL_PRODUCT = "product"
 LEVEL_SERIES = "series"
 LEVEL_ADMIN = "admin"
 
-ColumnType = Literal["text", "number", "allocations"]
+ColumnType = Literal["text", "optional_text", "number", "integer", "boolean", "date", "allocations"]
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,17 @@ class Column:
     value must not be blank (a row that breaks it is skipped, not synced).
     `allow_blank` keeps the header requirement but lets the value be blank:
     the row is synced with an empty value so the observations can flag it,
-    instead of dropping it and hiding the gap from the owners."""
+    instead of dropping it and hiding the gap from the owners.
+
+    `optional_text` is a text column that stores NULL, not an empty string, for
+    a blank cell (the DB column is nullable TEXT with no default).
+    `min_value` / `max_value` bound a `number` or `integer` column (a blank
+    cell is not checked). `blank_texts` lists texts of a `number` or `integer`
+    column that the workbook allows and that mean "no value": they are read as a
+    blank cell (compared ignoring case, accents and spaces). A `boolean` column
+    lists the texts that mean true and
+    false (compared ignoring case, accents and spaces); a blank cell is None and
+    any other text is a bad cell."""
 
     field: str
     headers: tuple[str, ...]
@@ -39,6 +49,11 @@ class Column:
     required: bool = False
     allow_blank: bool = False
     fallback_100: bool = False
+    min_value: float | None = None
+    max_value: float | None = None
+    true_values: tuple[str, ...] = ()
+    false_values: tuple[str, ...] = ()
+    blank_texts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -69,6 +84,35 @@ SERIES_COLUMNS = (
     Column("flows_max", ("Flujos Max",), "number"),
     Column("return_min", ("Rentabilidad Min",), "number"),
     Column("return_max", ("Rentabilidad Max",), "number"),
+    # The seven columns below exist in the DB since migration 4ee7302ac66b (boba-fett-mcp
+    # cards); their names and types are theirs. `min_permanence_months` is NUMERIC in the
+    # DB but only whole months are accepted here; `early_exit` is TEXT and keeps the
+    # workbook's own wording (`Permitida` / `No permitida`).
+    # The workbook lets this cell hold the text "No invertible directamente": it is read as
+    # a blank cell, so the series keeps syncing and the amount is NULL.
+    Column(
+        "entry_minimum_usd",
+        ("Monto Mínimo de Ingreso (USD)",),
+        "number",
+        min_value=0,
+        blank_texts=("No invertible directamente",),
+    ),
+    Column(
+        "min_permanence_months",
+        ("Permanencia mínima (meses) Mínimo 1 mes", "Permanencia mínima (meses)"),
+        "integer",
+        min_value=1,
+    ),
+    Column("early_exit", ("Salida antes de plazo",), "optional_text"),
+    Column("penalty_pct", ("Penalidad (%)",), "number", min_value=0, max_value=1),
+    Column(
+        "has_insurance",
+        ("Tiene seguro (Sí/No)", "Tiene seguro"),
+        "boolean",
+        true_values=("Sí", "Si"),
+        false_values=("No",),
+    ),
+    Column("maturity_date", ("Fecha de Vencimiento",), "date"),
 )
 
 ADMIN_COLUMNS = (
@@ -81,6 +125,7 @@ ADMIN_COLUMNS = (
     Column("billing_currency", ("Moneda de Cobro",), "text"),
     Column("minimum_usd", ("Mínimo (USD)",), "number"),
     Column("min_commission_usd", ("Comisión Mín. (USD)",), "number"),
+    Column("fixed_sale_cost_usd", ("Costo fijo de venta (USD)",), "number", min_value=0),
 )
 
 # Parents first: the diff and a later apply step both rely on this order.
