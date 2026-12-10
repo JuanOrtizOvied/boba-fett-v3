@@ -7,6 +7,7 @@ import type {
   CatalogAdminUpdateInput,
   CatalogProductSeriesAdmin,
 } from "@/lib/normalized-catalog-types";
+import { ADMIN_FIELD_LABELS as L } from "@/lib/normalized-field-labels";
 import { CURRENCY_OPTIONS } from "@/lib/normalizedCatalogOptions";
 import {
   AmountField,
@@ -46,6 +47,9 @@ export default function AdminFormModal({
   const [minCommission, setMinCommission] = useState(
     numberToField(admin?.min_commission_usd),
   );
+  const [fixedSaleCost, setFixedSaleCost] = useState(
+    numberToField(admin?.fixed_sale_cost_usd),
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -61,6 +65,7 @@ export default function AdminFormModal({
         billing_currency: currency,
         minimum_usd: parseOptionalNumber(minUsd),
         min_commission_usd: parseOptionalNumber(minCommission),
+        fixed_sale_cost_usd: parseOptionalNumber(fixedSaleCost),
       };
       if (isEdit) {
         await sendJson("PATCH", `${BASE}/${admin.id}`, attrs, "No se pudo actualizar el administrador");
@@ -97,17 +102,18 @@ export default function AdminFormModal({
     >
       <TextField label="Producto / Serie" value={`${productCode} / ${seriesLabel}`} onChange={() => {}} disabled />
       <TextField label="Administrador" value={name} onChange={setName} required disabled={isEdit} />
-      <FractionField label="Comisión de custodia" value={custody} onChange={setCustody} />
-      <FractionField label="Comisión de compra" value={buy} onChange={setBuy} />
-      <FractionField label="Comisión de venta" value={sell} onChange={setSell} />
+      <FractionField label={L.custody_fee} value={custody} onChange={setCustody} />
+      <FractionField label={L.buy_commission} value={buy} onChange={setBuy} />
+      <FractionField label={L.sell_commission} value={sell} onChange={setSell} />
       <SelectField
-        label="Moneda de facturación"
+        label={L.billing_currency}
         value={currency}
         onChange={setCurrency}
         options={CURRENCY_OPTIONS}
       />
-      <AmountField label="Mínimo (USD)" value={minUsd} onChange={setMinUsd} />
-      <AmountField label="Comisión mínima (USD)" value={minCommission} onChange={setMinCommission} />
+      <AmountField label={L.minimum_usd} value={minUsd} onChange={setMinUsd} />
+      <AmountField label={L.min_commission_usd} value={minCommission} onChange={setMinCommission} />
+      <AmountField label={L.fixed_sale_cost_usd} value={fixedSaleCost} onChange={setFixedSaleCost} />
     </ModalShell>
   );
 }

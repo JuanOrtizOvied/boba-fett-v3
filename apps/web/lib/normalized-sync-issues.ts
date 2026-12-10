@@ -15,6 +15,10 @@ import {
 
 export type IssueKind =
   | "non_numeric"
+  | "non_integer"
+  | "invalid_value"
+  | "invalid_date"
+  | "out_of_range"
   | "blank_required"
   | "duplicate_key"
   | "no_parent"
@@ -142,6 +146,14 @@ export function problemLabel(problem: IssueProblem): string {
   switch (problem.kind) {
     case "non_numeric":
       return `Valor no numérico en «${problem.column}»${found}`;
+    case "non_integer":
+      return `Se esperaba un número entero en «${problem.column}»${found}`;
+    case "invalid_value":
+      return `Valor no válido en «${problem.column}», se esperaba Sí o No${found}`;
+    case "invalid_date":
+      return `Fecha no válida en «${problem.column}»${found}`;
+    case "out_of_range":
+      return `Valor fuera de rango en «${problem.column}»${found}`;
     case "blank_required":
       return `Falta «${problem.column}»`;
     case "duplicate_key":

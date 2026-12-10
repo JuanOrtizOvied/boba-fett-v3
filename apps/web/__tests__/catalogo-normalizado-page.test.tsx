@@ -48,6 +48,12 @@ const DETAIL: CatalogProductRow = {
       flows_max: 0.05,
       return_min: 0.06,
       return_max: 0.09,
+      entry_minimum_usd: 10000,
+      min_permanence_months: 12,
+      early_exit: "No permitida",
+      penalty_pct: 0.236,
+      has_insurance: false,
+      maturity_date: "2031-07-11",
       administrators: [
         {
           id: 100,
@@ -60,6 +66,7 @@ const DETAIL: CatalogProductRow = {
           billing_currency: "Dólares",
           minimum_usd: 25000,
           min_commission_usd: 50,
+          fixed_sale_cost_usd: 75,
         },
       ],
     },
@@ -114,6 +121,153 @@ describe("NormalizedCatalogPage", () => {
     expect(screen.getByText(/25[.,]?000/)).toBeInTheDocument();
   });
 
+  test("the series and administrator conditions are shown under the workbook headers", async () => {
+    const user = userEvent.setup();
+    render(<NormalizedCatalogPage />);
+
+    await user.click(await screen.findByText("Fondo Uno"));
+    await screen.findByText("Serie A");
+
+    const valueOf = (label: string) =>
+      screen.getByText(label).parentElement!.querySelector("dd")!.textContent;
+
+    expect(valueOf("Monto Mínimo de Ingreso (USD)")).toBe("USD 10,000");
+    expect(valueOf("Permanencia mínima (meses)")).toBe("12 meses");
+    expect(valueOf("Salida antes de plazo")).toBe("No permitida");
+    expect(valueOf("Penalidad (%)")).toBe("23.6%");
+    // No is a value, not a gap.
+    expect(valueOf("Tiene seguro (Sí/No)")).toBe("No");
+    expect(valueOf("Fecha de Vencimiento")).toBe("11-07-2031");
+    expect(valueOf("Costo fijo de venta (USD)")).toBe("USD 75");
+    expect(valueOf("Custodia con IGV")).toBe("0.2%");
+    expect(valueOf("Moneda de Cobro")).toBe("Dólares");
+    expect(valueOf("Comisión Mín. (USD)")).toBe("USD 50");
+  });
+
+  test("blank conditions show a dash", async () => {
+    const blank = {
+      ...DETAIL,
+      series: [
+        {
+          ...DETAIL.series[0],
+          entry_minimum_usd: null,
+          min_permanence_months: null,
+          early_exit: null,
+          penalty_pct: null,
+          has_insurance: null,
+          maturity_date: null,
+          administrators: [{ ...DETAIL.series[0].administrators[0], fixed_sale_cost_usd: null }],
+        },
+      ],
+    };
+    vi.mocked(fetchWithAuth).mockImplementation(async (url) => {
+      const u = String(url);
+      if (u.startsWith("/api/admin/normalized-catalog/products/FND-1")) return jsonResponse(blank);
+      if (u.startsWith("/api/admin/normalized-catalog/products")) return jsonResponse([LIST_ROW]);
+      return jsonResponse({}, 404);
+    });
+    const user = userEvent.setup();
+    render(<NormalizedCatalogPage />);
+
+    await user.click(await screen.findByText("Fondo Uno"));
+    await screen.findByText("Serie A");
+
+    for (const label of [
+      "Monto Mínimo de Ingreso (USD)",
+      "Permanencia mínima (meses)",
+      "Salida antes de plazo",
+      "Penalidad (%)",
+      "Tiene seguro (Sí/No)",
+      "Fecha de Vencimiento",
+      "Costo fijo de venta (USD)",
+    ]) {
+      expect(screen.getByText(label).parentElement!.querySelector("dd")!.textContent).toBe("—");
+    }
+  });
+
+  test("the series form edits the new fields and sends them", async () => {
+    const user = userEvent.setup();
+    render(<NormalizedCatalogPage />);
+
+    await user.click(await screen.findByText("Fondo Uno"));
+    await user.click(await screen.findByRole("button", { name: /Editar serie Serie A/ }));
+
+    const dialog = await screen.findByRole("dialog");
+    // The stored values are loaded into the form.
+    expect(within(dialog).getByLabelText("Monto Mínimo de Ingreso (USD)")).toHaveValue(10000);
+    expect(within(dialog).getByLabelText("Permanencia mínima (meses)")).toHaveValue(12);
+    expect(within(dialog).getByLabelText("Salida antes de plazo")).toHaveValue("No permitida");
+    expect(within(dialog).getByLabelText("Tiene seguro (Sí/No)")).toHaveValue("false");
+    expect(within(dialog).getByLabelText("Fecha de Vencimiento")).toHaveValue("2031-07-11");
+
+    await user.selectOptions(within(dialog).getByLabelText("Salida antes de plazo"), "Permitida");
+    await user.selectOptions(within(dialog).getByLabelText("Tiene seguro (Sí/No)"), "true");
+    await user.click(within(dialog).getByRole("button", { name: "Guardar" }));
+
+    await waitFor(() => {
+      const patch = vi
+        .mocked(fetchWithAuth)
+        .mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "PATCH");
+      expect(patch).toBeDefined();
+      expect(String(patch![0])).toBe("/api/admin/normalized-catalog/series/10");
+      expect(JSON.parse(String((patch![1] as RequestInit).body))).toMatchObject({
+        entry_minimum_usd: 10000,
+        min_permanence_months: 12,
+        early_exit: "Permitida",
+        penalty_pct: 0.236,
+        has_insurance: true,
+        maturity_date: "2031-07-11",
+      });
+    });
+  });
+
+  test("a stored exit text outside the known list is kept in the form", async () => {
+    const odd = {
+      ...DETAIL,
+      series: [{ ...DETAIL.series[0], early_exit: "Con penalidad" }],
+    };
+    vi.mocked(fetchWithAuth).mockImplementation(async (url) => {
+      const u = String(url);
+      if (u.startsWith("/api/admin/normalized-catalog/products/FND-1")) return jsonResponse(odd);
+      if (u.startsWith("/api/admin/normalized-catalog/products")) return jsonResponse([LIST_ROW]);
+      return jsonResponse({}, 404);
+    });
+    const user = userEvent.setup();
+    render(<NormalizedCatalogPage />);
+
+    await user.click(await screen.findByText("Fondo Uno"));
+    await user.click(await screen.findByRole("button", { name: /Editar serie Serie A/ }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Salida antes de plazo")).toHaveValue("Con penalidad");
+  });
+
+  test("the administrator form edits the fixed sale cost", async () => {
+    const user = userEvent.setup();
+    render(<NormalizedCatalogPage />);
+
+    await user.click(await screen.findByText("Fondo Uno"));
+    await user.click(await screen.findByRole("button", { name: /Editar administrador Admin Alfa/ }));
+
+    const dialog = await screen.findByRole("dialog");
+    const cost = within(dialog).getByLabelText("Costo fijo de venta (USD)");
+    expect(cost).toHaveValue(75);
+    await user.clear(cost);
+    await user.type(cost, "120");
+    await user.click(within(dialog).getByRole("button", { name: "Guardar" }));
+
+    await waitFor(() => {
+      const patch = vi
+        .mocked(fetchWithAuth)
+        .mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "PATCH");
+      expect(patch).toBeDefined();
+      expect(String(patch![0])).toBe("/api/admin/normalized-catalog/admins/100");
+      expect(JSON.parse(String((patch![1] as RequestInit).body))).toMatchObject({
+        fixed_sale_cost_usd: 120,
+      });
+    });
+  });
+
   test("+ Nuevo producto opens the product form with an editable code", async () => {
     const user = userEvent.setup();
     render(<NormalizedCatalogPage />);
@@ -134,7 +288,7 @@ describe("NormalizedCatalogPage", () => {
     await user.click(await screen.findByRole("button", { name: /\+ Serie/ }));
 
     const dialog = await screen.findByRole("dialog");
-    await user.type(within(dialog).getByLabelText("Comisión de gestión (TER)"), "0.0384");
+    await user.type(within(dialog).getByLabelText("Comisión de Gestión (TER) con IGV"), "0.0384");
     expect(within(dialog).getByText("= 3.84%")).toBeInTheDocument();
   });
 

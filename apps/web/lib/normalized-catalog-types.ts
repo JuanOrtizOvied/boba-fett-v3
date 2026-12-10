@@ -5,8 +5,8 @@ import type { AssetAllocation } from "@/lib/portfolio-types";
  * (`/api/admin/normalized-catalog/*`): product -> series -> administrator.
  *
  * Fee / commission / flows / return fields are FRACTIONS (0.0384 = 3.84%),
- * exactly as stored in the DB. `minimum_usd` and `min_commission_usd` are
- * plain USD amounts.
+ * exactly as stored in the DB (so is `penalty_pct`). The `*_usd` fields are
+ * plain USD amounts. `maturity_date` is an ISO day (`2031-07-11`).
  */
 
 export interface CatalogProductSeriesAdmin {
@@ -20,6 +20,7 @@ export interface CatalogProductSeriesAdmin {
   billing_currency: string;
   minimum_usd: number | null;
   min_commission_usd: number | null;
+  fixed_sale_cost_usd: number | null;
 }
 
 export interface CatalogProductSeries {
@@ -31,6 +32,12 @@ export interface CatalogProductSeries {
   flows_max: number | null;
   return_min: number | null;
   return_max: number | null;
+  entry_minimum_usd: number | null;
+  min_permanence_months: number | null;
+  early_exit: string | null;
+  penalty_pct: number | null;
+  has_insurance: boolean | null;
+  maturity_date: string | null;
   administrators: CatalogProductSeriesAdmin[];
 }
 
@@ -100,6 +107,12 @@ export interface CatalogSeriesNumericInput {
   flows_max?: number | null;
   return_min?: number | null;
   return_max?: number | null;
+  entry_minimum_usd?: number | null;
+  min_permanence_months?: number | null;
+  early_exit?: string | null;
+  penalty_pct?: number | null;
+  has_insurance?: boolean | null;
+  maturity_date?: string | null;
 }
 
 export interface CatalogSeriesCreateInput extends CatalogSeriesNumericInput {
@@ -116,6 +129,7 @@ export interface CatalogAdminAttributesInput {
   billing_currency?: string;
   minimum_usd?: number | null;
   min_commission_usd?: number | null;
+  fixed_sale_cost_usd?: number | null;
 }
 
 export interface CatalogAdminCreateInput extends CatalogAdminAttributesInput {

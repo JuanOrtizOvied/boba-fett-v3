@@ -15,7 +15,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 import asyncpg
@@ -72,6 +72,7 @@ class CatalogProductSeriesAdmin(BaseModel):
     billing_currency: str = ""
     minimum_usd: float | None = None
     min_commission_usd: float | None = None
+    fixed_sale_cost_usd: float | None = None
     is_deleted: bool = False
     deleted_at: datetime | None = None
 
@@ -85,6 +86,15 @@ class CatalogProductSeries(BaseModel):
     flows_max: float | None = None
     return_min: float | None = None
     return_max: float | None = None
+    # Columns added by migration 4ee7302ac66b (boba-fett-mcp cards). NULL means "not
+    # informed", which is not the same as 0 or false. `penalty_pct` is a fraction
+    # (0.236 = 23.6%); `early_exit` is the workbook's own text (`Permitida`, `No permitida`).
+    entry_minimum_usd: float | None = None
+    min_permanence_months: float | None = None
+    early_exit: str | None = None
+    penalty_pct: float | None = None
+    has_insurance: bool | None = None
+    maturity_date: date | None = None
     is_deleted: bool = False
     deleted_at: datetime | None = None
     administrators: list[CatalogProductSeriesAdmin] = Field(default_factory=list)
@@ -154,6 +164,12 @@ def _series_from_record(r: asyncpg.Record) -> CatalogProductSeries:
         flows_max=_to_float(r["flows_max"]),
         return_min=_to_float(r["return_min"]),
         return_max=_to_float(r["return_max"]),
+        entry_minimum_usd=_to_float(r["entry_minimum_usd"]),
+        min_permanence_months=_to_float(r["min_permanence_months"]),
+        early_exit=r["early_exit"],
+        penalty_pct=_to_float(r["penalty_pct"]),
+        has_insurance=r["has_insurance"],
+        maturity_date=r["maturity_date"],
         is_deleted=r["is_deleted"],
         deleted_at=r["deleted_at"],
     )
@@ -171,6 +187,7 @@ def _admin_from_record(r: asyncpg.Record) -> CatalogProductSeriesAdmin:
         billing_currency=r["billing_currency"] or "",
         minimum_usd=_to_float(r["minimum_usd"]),
         min_commission_usd=_to_float(r["min_commission_usd"]),
+        fixed_sale_cost_usd=_to_float(r["fixed_sale_cost_usd"]),
         is_deleted=r["is_deleted"],
         deleted_at=r["deleted_at"],
     )
@@ -220,6 +237,12 @@ class CatalogProductSeriesCreate(BaseModel):
     flows_max: float | None = None
     return_min: float | None = None
     return_max: float | None = None
+    entry_minimum_usd: float | None = None
+    min_permanence_months: float | None = None
+    early_exit: str | None = None
+    penalty_pct: float | None = None
+    has_insurance: bool | None = None
+    maturity_date: date | None = None
 
     _check = field_validator("product_code", "series")(_require_text)
 
@@ -230,6 +253,12 @@ class CatalogProductSeriesUpdate(BaseModel):
     flows_max: float | None = None
     return_min: float | None = None
     return_max: float | None = None
+    entry_minimum_usd: float | None = None
+    min_permanence_months: float | None = None
+    early_exit: str | None = None
+    penalty_pct: float | None = None
+    has_insurance: bool | None = None
+    maturity_date: date | None = None
 
 
 class CatalogProductSeriesAdminCreate(BaseModel):
@@ -242,6 +271,7 @@ class CatalogProductSeriesAdminCreate(BaseModel):
     billing_currency: str = ""
     minimum_usd: float | None = None
     min_commission_usd: float | None = None
+    fixed_sale_cost_usd: float | None = None
 
     _check = field_validator("product_code", "series", "administrator")(_require_text)
 
@@ -253,6 +283,7 @@ class CatalogProductSeriesAdminUpdate(BaseModel):
     billing_currency: str | None = None
     minimum_usd: float | None = None
     min_commission_usd: float | None = None
+    fixed_sale_cost_usd: float | None = None
 
 
 _JSON_COLS = {"asset_class", "geographic_focus", "underlying"}

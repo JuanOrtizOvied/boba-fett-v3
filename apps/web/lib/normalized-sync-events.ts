@@ -1,7 +1,14 @@
 import {
   formatFraction,
+  formatIsoDate,
+  formatMonths,
   formatUsd,
+  formatYesNo,
 } from "@/components/admin/catalog-normalized/shared";
+import {
+  ADMIN_FIELD_LABELS,
+  SERIES_FIELD_LABELS,
+} from "@/lib/normalized-field-labels";
 import { seriesName } from "@/lib/normalizedCatalogObservations";
 
 /**
@@ -274,17 +281,9 @@ const FIELD_LABELS: Record<string, string> = {
   underlying: "Subyacente",
   currency: "Moneda",
   investment_horizon: "Horizonte de inversión",
-  management_fee_ter: "Comisión de gestión (TER)",
-  flows_min: "Flujos mínimo",
-  flows_max: "Flujos máximo",
-  return_min: "Rentabilidad mínima",
-  return_max: "Rentabilidad máxima",
-  custody_fee: "Comisión de custodia",
-  buy_commission: "Comisión de compra",
-  sell_commission: "Comisión de venta",
-  billing_currency: "Moneda de facturación",
-  minimum_usd: "Mínimo (USD)",
-  min_commission_usd: "Comisión mínima (USD)",
+  // Series and administrator fields use the workbook headers.
+  ...SERIES_FIELD_LABELS,
+  ...ADMIN_FIELD_LABELS,
 };
 
 export function fieldLabel(field: string): string {
@@ -300,8 +299,14 @@ const FRACTION_FIELDS = new Set([
   "custody_fee",
   "buy_commission",
   "sell_commission",
+  "penalty_pct",
 ]);
-const USD_FIELDS = new Set(["minimum_usd", "min_commission_usd"]);
+const USD_FIELDS = new Set([
+  "minimum_usd",
+  "min_commission_usd",
+  "entry_minimum_usd",
+  "fixed_sale_cost_usd",
+]);
 
 function isAllocation(value: unknown): value is { name: string; percentage: number } {
   return (
@@ -312,7 +317,8 @@ function isAllocation(value: unknown): value is { name: string; percentage: numb
 }
 
 /** A stored value as the screen writes it: percentages for the fee fields, USD
- * for the minimums, `Name 60%` lists for allocations, "—" for nothing. */
+ * for the amounts, Sí / No for the insurance, dd-mm-yyyy for the maturity date,
+ * months for the permanence, `Name 60%` lists for allocations, "—" for nothing. */
 export function formatChangeValue(field: string, value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (Array.isArray(value)) {
@@ -324,9 +330,12 @@ export function formatChangeValue(field: string, value: unknown): string {
           )
           .join(", ");
   }
+  if (typeof value === "boolean" && field === "has_insurance") return formatYesNo(value);
+  if (typeof value === "string" && field === "maturity_date") return formatIsoDate(value);
   if (typeof value === "number") {
     if (FRACTION_FIELDS.has(field)) return formatFraction(value);
     if (USD_FIELDS.has(field)) return formatUsd(value);
+    if (field === "min_permanence_months") return formatMonths(value);
   }
   return String(value);
 }

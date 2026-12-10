@@ -18,9 +18,16 @@ import SyncIssuesPanel, {
 import {
   ConfirmDeleteDialog,
   formatFraction,
+  formatIsoDate,
+  formatMonths,
   formatUsd,
+  formatYesNo,
   readApiError,
 } from "@/components/admin/catalog-normalized/shared";
+import {
+  ADMIN_FIELD_LABELS,
+  SERIES_FIELD_LABELS,
+} from "@/lib/normalized-field-labels";
 import type { AssetAllocation } from "@/lib/portfolio-types";
 import type {
   CatalogObservation,
@@ -800,29 +807,50 @@ function ProductDetail({
             </div>
             <dl className="grid gap-3 sm:grid-cols-3">
               <Attr
-                label="Comisión de gestión (TER)"
+                label={SERIES_FIELD_LABELS.management_fee_ter}
                 value={formatFraction(s.management_fee_ter)}
                 issues={seriesIssues("management_fee_ter")}
               />
               <Attr
-                label="Flujos mínimo"
+                label={SERIES_FIELD_LABELS.flows_min}
                 value={formatFraction(s.flows_min)}
                 issues={seriesIssues("flows_min")}
               />
               <Attr
-                label="Flujos máximo"
+                label={SERIES_FIELD_LABELS.flows_max}
                 value={formatFraction(s.flows_max)}
                 issues={seriesIssues("flows_max")}
               />
               <Attr
-                label="Rentabilidad mínima"
+                label={SERIES_FIELD_LABELS.return_min}
                 value={formatFraction(s.return_min)}
                 issues={seriesIssues("return_min")}
               />
               <Attr
-                label="Rentabilidad máxima"
+                label={SERIES_FIELD_LABELS.return_max}
                 value={formatFraction(s.return_max)}
                 issues={seriesIssues("return_max")}
+              />
+              <Attr
+                label={SERIES_FIELD_LABELS.entry_minimum_usd}
+                value={formatUsd(s.entry_minimum_usd)}
+              />
+              <Attr
+                label={SERIES_FIELD_LABELS.min_permanence_months}
+                value={formatMonths(s.min_permanence_months)}
+              />
+              <Attr label={SERIES_FIELD_LABELS.early_exit} value={s.early_exit ?? "—"} />
+              <Attr
+                label={SERIES_FIELD_LABELS.penalty_pct}
+                value={formatFraction(s.penalty_pct)}
+              />
+              <Attr
+                label={SERIES_FIELD_LABELS.has_insurance}
+                value={formatYesNo(s.has_insurance)}
+              />
+              <Attr
+                label={SERIES_FIELD_LABELS.maturity_date}
+                value={formatIsoDate(s.maturity_date)}
               />
             </dl>
 
@@ -874,34 +902,38 @@ function ProductDetail({
                     </div>
                     <dl className="grid gap-3 sm:grid-cols-3">
                       <Attr
-                        label="Comisión de custodia"
+                        label={ADMIN_FIELD_LABELS.custody_fee}
                         value={formatFraction(a.custody_fee)}
                         issues={adminIssues("custody_fee")}
                       />
                       <Attr
-                        label="Comisión de compra"
+                        label={ADMIN_FIELD_LABELS.buy_commission}
                         value={formatFraction(a.buy_commission)}
                         issues={adminIssues("buy_commission")}
                       />
                       <Attr
-                        label="Comisión de venta"
+                        label={ADMIN_FIELD_LABELS.sell_commission}
                         value={formatFraction(a.sell_commission)}
                         issues={adminIssues("sell_commission")}
                       />
                       <Attr
-                        label="Moneda de facturación"
+                        label={ADMIN_FIELD_LABELS.billing_currency}
                         value={a.billing_currency}
                         issues={adminIssues("billing_currency")}
                       />
                       <Attr
-                        label="Mínimo (USD)"
+                        label={ADMIN_FIELD_LABELS.minimum_usd}
                         value={formatUsd(a.minimum_usd)}
                         issues={adminIssues("minimum_usd")}
                       />
                       <Attr
-                        label="Comisión mínima (USD)"
+                        label={ADMIN_FIELD_LABELS.min_commission_usd}
                         value={formatUsd(a.min_commission_usd)}
                         issues={adminIssues("min_commission_usd")}
+                      />
+                      <Attr
+                        label={ADMIN_FIELD_LABELS.fixed_sale_cost_usd}
+                        value={formatUsd(a.fixed_sale_cost_usd)}
                       />
                     </dl>
                   </li>
